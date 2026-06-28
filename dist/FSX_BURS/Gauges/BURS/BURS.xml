@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ballistic Upset Recovery System (BURS) for FSX / FSX Steam Edition.
+
+  Invisible XML gauge:
+  - Arms below 1000 ft AGL using RADIO HEIGHT.
+  - Triggers when absolute bank exceeds 80 degrees and roll rate exceeds
+    40 deg/sec in the same direction as the bank.
+  - Fires for about one second, commanding opposite roll and nose-down pitch.
+
+  FSX XML gauges cannot apply direct physical moments to the flight model.
+  The requested 450 lb-ft wingtip/tail thruster impulse is therefore mapped
+  to FSX control-axis events. The default 450 lb-ft mapping uses 75% of the
+  available axis command range: 12287 / 16383.
+-->
+<Gauge Name="BURS" Version="1.0">
+  <Size X="1" Y="1"/>
+
+  <Update Frequency="18">
+    <!-- One-time configuration. Edit these values to tune the response. -->
+    (L:BURS_INIT,bool) ! if{
+      450 (>L:BURS_WINGTIP_TORQUE_LBFT,number)
+      450 (>L:BURS_TAIL_TORQUE_LBFT,number)
+      12287 (>L:BURS_AXIS_FROM_450LBFT,number)
+      -12287 (>L:BURS_TAIL_AXIS_CMD,number)
+      1.0 (>L:BURS_FIRE_DURATION_SEC,number)
+      0 (>L:BURS_ACTIVE,bool)
+      0 (>L:BURS_FIRING,bool)
+      0 (>L:BURS_TRIGGER_LATCHED,bool)
+      1 (>L:BURS_INIT,bool)
+    }
+
+    <!-- Current armed and trigger state. PLANE BANK DEGREES returns radians. -->
+    (A:RADIO HEIGHT,feet) 1000 &lt; (>L:BURS_ARMED,bool)
+
+    (L:BURS_ARMED,bool)
+    (A:PLANE BANK DEGREES,radians) rddg abs 80 >
+    &amp;&amp;
+    (A:ROTATION VELOCITY BODY X,radians per second) rddg abs 40 >=
+    &amp;&amp;
+    (A:PLANE BANK DEGREES,radians) (A:ROTATION VELOCITY BODY X,radians per second) * 0 >
+    &amp;&amp;
+    (>L:BURS_TRIGGER_CONDITION,bool)
+
+    <!-- Re-arm the latch only after the upset condition clears. -->
+    (L:BURS_TRIGGER_CONDITION,bool) !
+    (L:BURS_ACTIVE,bool) !
+    &amp;&amp;
+    if{
+      0 (>L:BURS_TRIGGER_LATCHED,bool)
+    }
+
+    <!-- Start a one-second firing pulse on the leading edge of an upset. -->
+    (L:BURS_TRIGGER_CONDITION,bool)
+    (L:BURS_ACTIVE,bool) !
+    &amp;&amp;
+    (L:BURS_TRIGGER_LATCHED,bool) !
+    &amp;&amp;
+    if{
+      1 (>L:BURS_ACTIVE,bool)
+      1 (>L:BURS_FIRING,bool)
+      1 (>L:BURS_TRIGGER_LATCHED,bool)
+      (E:ABSOLUTE TIME,seconds) (L:BURS_FIRE_DURATION_SEC,number) + (>L:BURS_FIRE_UNTIL,number)
+
+      <!-- Oppose the bank direction with the simulated wingtip thrusters. -->
+      (A:PLANE BANK DEGREES,radians) 0 > if{
+        (L:BURS_AXIS_FROM_450LBFT,number) -1 * (>L:BURS_ROLL_AXIS_CMD,number)
+      } els{
+        (L:BURS_AXIS_FROM_450LBFT,number) (>L:BURS_ROLL_AXIS_CMD,number)
+      }
+      (L:BURS_TAIL_AXIS_CMD,number) (>L:BURS_ELEVATOR_AXIS_CMD,number)
+    }
+
+    <!-- Hold the impulse for the configured duration, then release controls. -->
+    (L:BURS_ACTIVE,bool) if{
+      (E:ABSOLUTE TIME,seconds) (L:BURS_FIRE_UNTIL,number) &lt; if{
+        1 (>L:BURS_FIRING,bool)
+        (L:BURS_ROLL_AXIS_CMD,number) (>K:AXIS_AILERONS_SET)
+        (L:BURS_ELEVATOR_AXIS_CMD,number) (>K:AXIS_ELEVATOR_SET)
+      } els{
+        0 (>K:AXIS_AILERONS_SET)
+        0 (>K:AXIS_ELEVATOR_SET)
+        0 (>L:BURS_ACTIVE,bool)
+        0 (>L:BURS_FIRING,bool)
+      }
+    } els{
+      0 (>L:BURS_FIRING,bool)
+    }
+  </Update>
+</Gauge>
